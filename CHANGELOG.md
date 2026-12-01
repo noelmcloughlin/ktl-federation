@@ -10,16 +10,17 @@ The `v0.1.0` tag is a baseline, not a release: it marks where versioning starts,
 
 - **The sidecar copies and the skills pin are at Knowledge Trust Ladder [v0.71.0](https://github.com/noelmcloughlin/knowledge-trust-ladder/compare/v0.70.3...v0.71.0).** The release changed `.github/workflows/knowledge-registrar.yaml`, `.github/workflows/knowledge-librarian.yaml`, `.github/workflows/knowledge-release.yaml`, `.lokf/scripts/knowledge-conventions.sh`, `.lokf/scripts/knowledge-sync.sh`, `website/pyproject.toml`, `website/uv.lock` and `.github/workflows/knowledge-website.yaml` here.
 
+## [0.21.0] - 2026-12-01
+
+### Changed
+
+- **The schema-sidecar, KTL Curator and KTL Registrar members name their v0.7.0, 1.7.7 and 1.8.6 bundle releases, and the gist and Knowledge Trust Ladder members ask whether they move past v0.7.2 and v0.65.0.** Each zip's checksum and attestation were verified, and a person's confirmation admits each move.
+
 ## [0.20.2] - 2026-11-19
 
 ### Security
 
 - **The sidecar copies and the skills pin are at Knowledge Trust Ladder [v0.70.3](https://github.com/noelmcloughlin/knowledge-trust-ladder/compare/v0.70.1...v0.70.3).** The release changed `.github/PULL_REQUEST_TEMPLATE/knowledge-sync.md` and `.lokf/scripts/knowledge-sync.sh` here. The sync also wrote the template over a local edit of `.github/workflows/knowledge-release.yaml`, `.github/workflows/knowledge-federation.yaml` and `.github/workflows/knowledge-sync.yaml`.
-
-## [0.20.2] - 2026-11-19
-
-### Security
-
 - **The sidecar copies and the skills pin are at Knowledge Trust Ladder [v0.70.1](https://github.com/noelmcloughlin/knowledge-trust-ladder/compare/v0.69.2...v0.70.1).** The release changed `.github/workflows/knowledge-release.yaml`, `.github/workflows/knowledge-federation.yaml`, `.lokf/scripts/knowledge-report.sh`, `.lokf/scripts/knowledge-sync.sh` and `.lokf/m365/ktl-docent-m365.md` here. The sync also wrote the template over a local edit of `.github/workflows/knowledge-sync.yaml`.
 
 ## [0.20.1] - 2026-11-19

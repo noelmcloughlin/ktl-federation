@@ -28,14 +28,12 @@ verified:
   - by: human:noelmcloughlin
     at: "2026-10-29T11:28:39Z"
     revision: 'W/"79f4c406ad0c8949a438e2dd4ffaa346"'
-stale_after: 2027-04-26
-status: draft
+  - by: human:noelmcloughlin
+    at: "2026-12-01T00:46:54Z"
+    revision: 'W/"dab6954361d54a504d40cb7b237b50e7"'
+stale_after: 2027-06-01
 ---
 
 # Overview
 
 This member is the knowledge bundle of [noelmcloughlin/obsidian-ktl-curator](https://github.com/noelmcloughlin/obsidian-ktl-curator). Its own index says it helps a person judge what a LOKF knowledge bundle claims. It does so with a trust report computed from frontmatter, and a review session that records confirm, send back, and retire verdicts in the bundle itself. It was released at 1.7.7 on 2026-11-19, and the release workflow attached the bundle as `knowledge-1.7.7-obsidian-ktl-curator.zip`, with a `.sha256` file and a build attestation. Its concepts are in the namespace `https://w3id.org/ktl/curator/knowledge/`.
-
-## Open questions
-
-- 2026-11-23, process:knowledge-federate: noelmcloughlin/obsidian-ktl-curator released 1.7.7 after the confirmed 1.6.9; does this member move to it?

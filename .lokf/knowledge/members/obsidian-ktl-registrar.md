@@ -28,14 +28,12 @@ verified:
   - by: human:noelmcloughlin
     at: "2026-10-29T11:30:07Z"
     revision: 'W/"eb7961186bb678bcc7a94e9a1f6e3557"'
-stale_after: 2027-04-26
-status: draft
+  - by: human:noelmcloughlin
+    at: "2026-12-01T00:47:30Z"
+    revision: 'W/"2f410063e071d8d29a48bdff65b97f73"'
+stale_after: 2027-06-01
 ---
 
 # Overview
 
 This member is the knowledge bundle of [noelmcloughlin/obsidian-ktl-registrar](https://github.com/noelmcloughlin/obsidian-ktl-registrar). Its own index says it validates the Linked Open Knowledge Format (LOKF) semantic layer on top of OKF v0.2 in Obsidian. It was released at 1.8.6 on 2026-11-19, and the release workflow attached the bundle as `knowledge-1.8.6-obsidian-ktl-registrar.zip`, with a `.sha256` file and a build attestation. Its concepts are in the namespace `https://w3id.org/ktl/registrar/knowledge/`.
-
-## Open questions
-
-- 2026-11-23, process:knowledge-federate: noelmcloughlin/obsidian-ktl-registrar released 1.8.6 after the confirmed 1.7.10; does this member move to it?

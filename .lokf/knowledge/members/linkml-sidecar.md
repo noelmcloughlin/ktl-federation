@@ -33,14 +33,12 @@ verified:
   - by: human:noelmcloughlin
     at: "2026-11-18T22:55:23Z"
     revision: 'W/"3c5e9a92c28460c3b16cece7faa1ac1e"'
-stale_after: 2027-05-18
-status: draft
+  - by: human:noelmcloughlin
+    at: "2026-12-01T00:45:55Z"
+    revision: 'W/"55527d52e2f83884a622430cf874aa22"'
+stale_after: 2027-06-01
 ---
 
 # Overview
 
 This member is the knowledge bundle of [lmodel/schema-sidecar](https://github.com/lmodel/schema-sidecar). The description in its own index reads "Two Agent Skills that give a code repository a LinkML data model as a sidecar: linkml-sidecar installs a hidden .linkml/ project from linkml-project-copier without touching the host's build, and linkml-author turns its dummy schema into the real model and keeps it generated, documented and tested." It was released at v0.7.0 on 2026-11-16, and the release workflow attached the bundle as `knowledge-v0.7.0-schema-sidecar.zip`, with a `.sha256` file and a build attestation. Its concepts are in the namespace `https://w3id.org/lmodel/schema-sidecar/knowledge/`.
-
-## Open questions
-
-- 2026-11-23, process:knowledge-federate: lmodel/schema-sidecar released v0.7.0 after the confirmed v0.6.0; does this member move to it?

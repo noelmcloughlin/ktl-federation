@@ -6,6 +6,10 @@ The `v0.1.0` tag is a baseline, not a release: it marks where versioning starts,
 
 ## [Unreleased]
 
+### Changed
+
+- **The schema-sidecar, KTL Curator and KTL Registrar members name their v0.7.0, 1.7.7 and 1.8.6 bundle releases, and the gist and Knowledge Trust Ladder members ask whether they move past v0.7.2 and v0.65.0.** Each zip's checksum and attestation were verified, and a person's confirmation admits each move.
+
 ## [0.20.2] - 2026-11-19
 
 ### Security

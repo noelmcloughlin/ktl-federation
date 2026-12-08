@@ -6,6 +6,8 @@ The `v0.1.0` tag is a baseline, not a release: it marks where versioning starts,
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-08
+
 ### Fixed
 
 - **The shell lint runs the runner image's shellcheck instead of downloading one.**

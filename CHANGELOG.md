@@ -6,6 +6,10 @@ The `v0.1.0` tag is a baseline, not a release: it marks where versioning starts,
 
 ## [Unreleased]
 
+### Changed
+
+- **The gist and Knowledge Trust Ladder members ask whether they move to their v0.8.2 and v0.72.0 bundle releases.** A person's confirmation admits each move.
+
 ## [0.23.0] - 2026-12-09
 
 ### Changed

@@ -6,6 +6,10 @@ The `v0.1.0` tag is a baseline, not a release: it marks where versioning starts,
 
 ## [Unreleased]
 
+### Added
+
+- **The bundle keeps the run records of the two librarian runs on 2026-12-14, one held and one with no change.**
+
 ## [0.24.0] - 2026-12-16
 
 ### Changed

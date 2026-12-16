@@ -1,0 +1,14 @@
+id: 49405485204-1
+workflow: knowledge-librarian
+trigger: schedule
+started_at: '2026-12-14T22:10:32Z'
+ended_at: '2026-12-14T22:10:54Z'
+commit: 74a4b4aaa98343d0b1d5cd8c3785b287e0f7f702
+agents:
+- role: skill
+  name: ktl-librarian
+  version: 0.75.0
+- role: harness
+  name: uv run --project .lokf .lokf/scripts/knowledge-federate.py members
+outcome: held
+url: https://github.com/noelmcloughlin/ktl-federation/actions/runs/49405485204/attempts/1

@@ -43,3 +43,4 @@ This member is the knowledge bundle of [lmodel/gist](https://github.com/lmodel/g
 ## Open questions
 
 - 2026-11-23, process:knowledge-federate: lmodel/gist released v0.8.2 after the confirmed v0.7.2; does this member move to it? A person wrote this concept, so this patch leaves its text and frontmatter as they are.
+- 2026-12-07, process:knowledge-federate: lmodel/gist released v0.8.2 after the confirmed v0.7.2; does this member move to it? A person wrote this concept, so this patch leaves its text and frontmatter as they are.

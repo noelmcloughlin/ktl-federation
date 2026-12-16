@@ -49,3 +49,4 @@ This member is the knowledge bundle of [knowledge-trust-ladder](https://github.c
 ## Open questions
 
 - 2026-11-23, process:knowledge-federate: noelmcloughlin/knowledge-trust-ladder released v0.70.4 after the confirmed v0.65.0; does this member move to it? A person wrote this concept, so this patch leaves its text and frontmatter as they are.
+- 2026-12-07, process:knowledge-federate: noelmcloughlin/knowledge-trust-ladder released v0.72.0 after the confirmed v0.65.0; does this member move to it? A person wrote this concept, so this patch leaves its text and frontmatter as they are.

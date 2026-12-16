@@ -1,5 +1,10 @@
 # Change Log
 
+## 2026-12-07
+
+* **Open question**: gist knowledge bundle: lmodel/gist released v0.8.2 after the confirmed v0.7.2; does this member move to it? A person wrote this concept, so this patch leaves its text and frontmatter as they are.
+* **Open question**: Knowledge Trust Ladder knowledge bundle: noelmcloughlin/knowledge-trust-ladder released v0.72.0 after the confirmed v0.65.0; does this member move to it? A person wrote this concept, so this patch leaves its text and frontmatter as they are.
+
 ## 2026-12-01
 
 * **Curation**: 3 confirmed by a person (schema-sidecar Knowledge Bundle at v0.7.0, KTL Curator knowledge bundle at 1.7.7 and KTL Registrar knowledge bundle at 1.8.6), 0 sent back, 0 corrected, 0 retired; review dates set to 2027-06-01.

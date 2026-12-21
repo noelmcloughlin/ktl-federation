@@ -1,0 +1,29 @@
+id: 50803791420-1
+workflow: knowledge-librarian
+trigger: schedule
+started_at: '2026-12-21T12:46:46Z'
+ended_at: '2026-12-21T12:49:18Z'
+commit: e6cf48c98f868d38eeed102d497170b04b111fc9
+work_list: sha256:cf1a9704dddcdc12ade25c542e0a54eb3974a2249176569248cf8b042209cdf6
+patch_file: sha256:374511399494736a73dfc4272e017d2c1583a79c9e61ca66c5662fa0eca3d88c
+agents:
+- role: skill
+  name: ktl-librarian
+  version: 0.75.0
+- role: harness
+  name: uv run --project .lokf .lokf/scripts/knowledge-federate.py members
+agent_exit: 0
+checks:
+- name: write-scope
+  result: success
+- name: pen
+  result: success
+- name: lokf-validate
+  result: success
+- name: conventions
+  result: success
+- name: provenance
+  result: success
+outcome: changed
+pull_request: 129
+url: https://github.com/noelmcloughlin/ktl-federation/actions/runs/50803791420/attempts/1

@@ -6,6 +6,10 @@ The `v0.1.0` tag is a baseline, not a release: it marks where versioning starts,
 
 ## [Unreleased]
 
+### Added
+
+- **The bundle keeps the run records of the two librarian runs on 2026-12-21, one that refreshed the members and one with no change.**
+
 ### Changed
 
 - **The sidecar copies and the skills pin are at Knowledge Trust Ladder [v0.78.0](https://github.com/noelmcloughlin/knowledge-trust-ladder/compare/v0.75.0...v0.78.0).** The release changed `.github/workflows/knowledge-librarian.yaml`, `.github/PULL_REQUEST_TEMPLATE/knowledge-sync.md`, `.lokf/scripts/knowledge-librarian.sh`, `.lokf/scripts/knowledge-preflight.sh`, `.lokf/scripts/knowledge-sync.sh`, `website/assets/css/site.css`, `website/assets/js/site.js`, `website/content/_content.gotmpl`, `website/.gitignore`, `website/hugo.toml`, `website/layouts/_markup/render-codeblock-mermaid.html`, `website/layouts/_partials/icon.html`, `website/layouts/_partials/nav-key.html`, `website/layouts/_partials/sidebar.html`, `website/layouts/_partials/vendor.html`, `website/layouts/baseof.html`, `website/layouts/home.html`, `website/scripts/build.sh`, `website/scripts/check-links.py`, `website/scripts/prepare.sh`, `website/scripts/site-values.py`, `website/scripts/vendor.sh`, `.github/workflows/knowledge-website.yaml`, `website/layouts/exhibit.html` and `website/scripts/exhibit.py` here. The sync also wrote the template over a local edit of `website/pyproject.toml` and `website/uv.lock`.

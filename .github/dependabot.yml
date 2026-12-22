@@ -19,6 +19,10 @@ updates:
   # can require concept frontmatter changes, so these want a human read.
   - package-ecosystem: "uv"
     directory: "/.lokf"
+    # The ktl pin moves with the KTL template copies, in knowledge-sync.yaml's
+    # pull request, never alone.
+    ignore:
+      - dependency-name: ktl
     schedule:
       interval: "weekly"
     commit-message:

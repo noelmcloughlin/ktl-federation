@@ -2,19 +2,21 @@
 # The federation build of a domain host. It builds the workspace from the
 # domain bundle, proposes moving the domain's members to newer releases, and
 # reads the workspace. A domain is a thin LOKF bundle whose concepts are
-# other bundles. Each is a `MemberBundle`, or a `MemberDomain` when that
+# other bundles. Each is a `MemberBundle`, or a `MemberCatalogue` when that
 # bundle is a domain in turn, and names one released zip and its checksum.
 # For a bundle that releases no zip, the concept names the concepts.jsonld
 # that the bundle's site serves, with that file's checksum. The schema is
-# .lokf/schema/domain.yaml, and the design is at
-# https://w3id.org/ktl/docs/federation/.
+# .lokf/schema/catalogue.yaml, and the design is at
+# https://w3id.org/ktl/docs/federation/. A bundle released before the
+# schema took that name types its concepts `Domain` and `MemberDomain`, and
+# the build reads those names as it reads the new ones.
 #
 # The build resolves the members into a lock, and fetches and verifies each
 # file. It registers and exports each bundle with the lokf toolkit, loads one
 # named graph per bundle, gates the links between bundles, and swaps the new
-# workspace for the old. It takes each member, and the top Domain concept's
+# workspace for the old. It takes each member, and the top Catalogue concept's
 # settings, as a person last confirmed them. It follows a member that is a
-# domain in turn as deep as the top Domain concept's `max_depth` allows. It
+# domain in turn as deep as the top Catalogue concept's `max_depth` allows. It
 # runs no agent, and it never writes to the bundle.
 #
 # Run it from the host's sidecar environment, so it uses the lokf and
@@ -130,9 +132,14 @@ def plain(text, limit: int = 200) -> str:
     return " ".join(seen.split())[:limit]
 
 
-def cell(text) -> str:
+def cell(text, limit: int = 200) -> str:
     """`plain` text for a cell of a Markdown table or the words of a link: a pipe, a bracket and a backtick lose their meaning."""
-    return re.sub(r"([|\[\]`<>\\])", r"\\\1", plain(text))
+    return re.sub(r"([|\[\]`<>\\])", r"\\\1", plain(text, limit))
+
+
+def angled(iri) -> str:
+    """An address as a Markdown autolink, or as `cell` text when it holds what an address cannot: white space or an angle bracket."""
+    return f"<{iri}>" if re.fullmatch(r"[^\s<>]+", str(iri or "")) else cell(iri)
 # The librarian wrapper passes no credential under a name gh reads, so the
 # job's token arrives under this one. It is removed from this process's
 # environment here, and only gh is given it, never lokf or another command.
@@ -140,11 +147,11 @@ JOB_TOKEN = os.environ.pop("KNOWLEDGE_FEDERATE_TOKEN", "")
 # Where a member may be fetched from: by default only http and https to a
 # public address, since a check fetches the address a pull request proposes
 # before any person has read it. --allow-local adds local paths and private
-# addresses, and a confirmed `private_addresses: allow` on the top Domain
+# addresses, and a confirmed `private_addresses: allow` on the top Catalogue
 # concept adds private addresses.
 ALLOW_LOCAL = False
 ALLOW_PRIVATE = False
-# How many tiers of members a build follows unless the top Domain concept's
+# How many tiers of members a build follows unless the top Catalogue concept's
 # `max_depth` says otherwise; the domain's own members are tier 1.
 DEFAULT_MAX_DEPTH = 3
 # A bundle's sensitivity, lowest first: the words knowledge-ingest.py uses
@@ -182,7 +189,7 @@ def named_digest(checksum) -> str:
     """The sha256 digest a distribution's checksum names, lowercase, or "" when it names none.
 
     LOKF writes a checksum as {algorithm: sha256, checksum_value: <hex>}.
-    A member domain's older release may name the string sha256:<hex> in its
+    A member catalogue's older release may name the string sha256:<hex> in its
     member concepts, so the build reads both forms.
     """
     if isinstance(checksum, dict):
@@ -248,7 +255,7 @@ def read_frontmatter(path: pathlib.Path) -> dict:
 
 
 class Member:
-    """One MemberBundle or MemberDomain concept, resolved: where its zip is and what it must be."""
+    """One MemberBundle or MemberCatalogue concept, resolved: where its zip is and what it must be."""
 
     def __init__(self, concept_path: pathlib.Path, data: dict, parent_iri: str, tier: int, ancestors: tuple[str, ...] = (), concept_iri: str = ""):
         self.concept_path = concept_path
@@ -263,9 +270,9 @@ class Member:
         self.concepts = [concept_iri] if concept_iri else []
         self.ancestors = tuple(ancestors)
         self.tier = tier
-        # A MemberDomain says the zip is a domain. A MemberBundle whose zip
+        # A MemberCatalogue says the zip is a domain. A MemberBundle whose zip
         # holds one is followed too, and is_domain then says so in the lock.
-        self.declared_domain = str(data.get("type") or "") == "MemberDomain"
+        self.declared_domain = str(data.get("type") or "") in MEMBER_CATALOGUE_TYPES
         self.is_domain = self.declared_domain
         self.base_iri = str(data.get("base_iri") or "")
         self.version = str(data.get("version") or "")
@@ -313,7 +320,7 @@ class Member:
         # A further distribution ending .yaml is the bundle's schema, which
         # knowledge-release.yaml attaches beside the zip. The build validates
         # the bundle against it instead of LOKF core alone. One named
-        # workspace-*.zip is the workspace a member domain built for that
+        # workspace-*.zip is the workspace a member catalogue built for that
         # release, whose lock says which release of each member it took.
         self.schema_url = self.schema_name = self.schema_sha256 = ""
         self.workspace_url = self.workspace_name = self.workspace_sha256 = ""
@@ -385,42 +392,67 @@ class Member:
         return entry
 
 
+# The classes of the catalogue vocabulary that type a concept, with the names
+# the schema gave them before, which a released zip keeps for good.
+CATALOGUE_TYPES = ("Catalogue", "Domain")
+MEMBER_CATALOGUE_TYPES = ("MemberCatalogue", "MemberDomain")
+
+
 def read_domain(knowledge: pathlib.Path):
-    """The Domain concepts and the member concepts (MemberBundle or MemberDomain) of one bundle folder, each one a curator retired left out."""
+    """The Catalogue concepts and the member concepts (MemberBundle or MemberCatalogue) of one bundle folder, each one that is not current left out, under the schema's old names too."""
     from lokf.model import load_bundle
 
     bundle = load_bundle(knowledge)
     domains, members = [], []
     for c in bundle.concepts:
-        if c.type not in ("Domain", "MemberBundle", "MemberDomain"):
+        if c.type not in (*CATALOGUE_TYPES, "MemberBundle", *MEMBER_CATALOGUE_TYPES):
             continue
-        if str(c.data.get("status") or "") == "deprecated":
+        # YAML reads false and 0 as values, and each is a status OKF does not define.
+        status = c.data.get("status")
+        status = "" if status is None else str(status).lower() if isinstance(status, bool) else str(status)
+        if status == "deprecated":
             # A retired concept stays for links and history and takes no
             # part: a renamed domain's old concept is no second top, and a
             # retired member is neither built nor moved.
             say(f"{bundle.iri(c)}: retired (status: deprecated), left out")
             continue
-        (domains if c.type == "Domain" else members).append(c)
+        if status not in ("", "draft", "stable"):
+            # OKF 0.3 (5.4) reads a status outside its list as not stable,
+            # and a consumer that keeps to current knowledge leaves the
+            # concept out, as a retired one is.
+            say(f"{bundle.iri(c)}: status {' '.join(status.split())!r} is none of draft, stable and deprecated, so it is not current; left out")
+            continue
+        (domains if c.type in CATALOGUE_TYPES else members).append(c)
     return bundle, domains, members
 
 
+def nested_type(top) -> str:
+    """The class that types a member which is a catalogue in turn, by the name the host's own vocabulary has for it: a host whose top concept is still a Domain has not moved to catalogue.yaml, and its schema declares MemberDomain alone."""
+    return "MemberDomain" if top.type == "Domain" else "MemberCatalogue"
+
+
 def top_domain(bundle, domains):
-    """The one Domain concept no other Domain in the bundle contains: the top of a build that starts here, whatever domain names this bundle in turn."""
+    """The one Catalogue concept no other Catalogue in the bundle contains: the top of a build that starts here, whatever catalogue names this bundle in turn."""
     if not domains:
-        raise Failed(f"{bundle.root}: no concept of type Domain; this bundle is not a domain")
+        raise Failed(f"{bundle.root}: no concept of type Catalogue; this bundle is not a domain catalogue")
     iris = {bundle.iri(d) for d in domains}
     tops = [d for d in domains if not any(t in iris for t in (d.data.get("isPartOf") or []))]
     if len(tops) != 1:
-        raise Failed(f"{bundle.root}: expected one top Domain concept, found {len(tops)}")
+        raise Failed(f"{bundle.root}: expected one top Catalogue concept, found {len(tops)}")
     return tops[0]
+
+
+# A person's actor as OKF section 7 writes one and lokf reads it: the whole
+# value is `human:` and an id with no space in it.
+PERSON = re.compile(r"human:\S+")
 
 
 def person_events(data: dict) -> list[tuple[str, str, dt.datetime | None]]:
     """Each person's `verified` event of a concept: its actor, its time as written, and its time read, None when that does not parse."""
     events = data.get("verified")
     events = [events] if isinstance(events, dict) else events if isinstance(events, list) else []
-    return [(str(e.get("by")), str(e.get("at") or "").strip(), when(e.get("at")))
-            for e in events if isinstance(e, dict) and str(e.get("by", "")).startswith("human:")]
+    return [(e["by"], str(e.get("at") or "").strip(), when(e.get("at")))
+            for e in events if isinstance(e, dict) and isinstance(e.get("by"), str) and PERSON.fullmatch(e["by"])]
 
 
 def event_key(event: tuple[str, str, dt.datetime | None]) -> tuple[str, str]:
@@ -430,18 +462,16 @@ def event_key(event: tuple[str, str, dt.datetime | None]) -> tuple[str, str]:
 
 
 def confirming_events(data: dict) -> list[tuple[str, str, dt.datetime | None]]:
-    """The person's events that confirm a concept as it stands, by confirmed_by_person's rule: those no edit came after.
+    """The person's events that confirm a concept as it stands: those whose time reads and is not earlier than its last change.
 
-    Times that do not parse count only when no time does, since then the
-    edit cannot be compared, as knowledge-report.sh reads them too.
+    That is the current event of OKF 0.3 section 5.3, by the rule
+    knowledge-report.sh uses. When the time of a change does not read, no
+    event is current.
     """
-    events = person_events(data)
-    timed = [e for e in events if e[2] is not None]
-    if not timed:
-        return events
-    generated = data.get("generated")
-    edited = when(generated.get("at")) if isinstance(generated, dict) else None
-    return [e for e in timed if edited is None or e[2] >= edited]
+    edited, unreadable = last_change(data)
+    if unreadable:
+        return []
+    return [e for e in person_events(data) if e[2] is not None and (edited is None or e[2] >= edited)]
 
 
 def confirmed_text(concept, iri: str, path_iri: str, history: bool) -> tuple[dict | None, str]:
@@ -483,7 +513,10 @@ def confirmed_text(concept, iri: str, path_iri: str, history: bool) -> tuple[dic
             if shown.stdout == here:
                 continue  # the text as it stands, already read
             older.write_bytes(shown.stdout)
-            data = read_frontmatter(older)
+            try:
+                data = read_frontmatter(older)
+            except (ValueError, yaml.YAMLError):
+                break  # a text the toolkit does not read as a concept confirms none
             if (data.get("id") or path_iri) != iri or str(data.get("status") or "") == "deprecated":
                 break
             if confirmed_by_person(data):
@@ -497,7 +530,7 @@ def confirmed_text(concept, iri: str, path_iri: str, history: bool) -> tuple[dic
 
 
 def as_built(released: tuple[dict, str] | None, iri: str, concept: dict) -> tuple[dict | None, str]:
-    """A member domain's member as that domain's build took it, from the lock in the workspace it released, or None.
+    """A member catalogue's member as that domain's build took it, from the lock in the workspace it released, or None.
 
     `released` is that lock and the workspace's file name. The entry is
     found by the member concept's IRI, which a lock records from format 3 on.
@@ -523,7 +556,7 @@ def entry_data(entry: dict, title) -> dict:
         if isinstance(extra, dict):
             dists.append({"name": pathlib.PurePosixPath(urllib.parse.urlparse(str(extra.get("url") or "")).path).name,
                           "access_url": extra.get("url"), "checksum": sha256_checksum(extra.get("sha256"))})
-    data = {"type": "MemberDomain" if entry.get("kind") == "domain" else "MemberBundle", "title": title,
+    data = {"type": "MemberCatalogue" if entry.get("kind") == "domain" else "MemberBundle", "title": title,
             "base_iri": entry.get("base_iri"), "version": entry.get("version"), "release": entry.get("release"), "distribution": dists}
     if entry.get("sensitivity"):
         data["sensitivity"] = entry["sensitivity"]
@@ -535,7 +568,7 @@ def take_confirmed(bundle, concepts, history: bool, waiting: list[dict], release
 
     Each comes with its IRI, and with the version its concept names now when
     it is built at an earlier one, so an error can say what waits. Without
-    `history` (a member domain's zip), one that waits is taken from the lock
+    `history` (a member catalogue's zip), one that waits is taken from the lock
     in `released`, when that lock records it.
     """
     taken = []
@@ -578,7 +611,7 @@ def sensitivity_refusal(member, clearance: str, visibility) -> str:
 
     Section 11.5 of the LOKF specification has a registry refuse a member its
     owner has not cleared, because metadata cleared piece by piece can
-    identify someone when aggregated. The clearance is the top Domain
+    identify someone when aggregated. The clearance is the top Catalogue
     concept's `sensitivity`, as a person confirmed it. A confidential bundle
     joins no workspace, and an internal one only a workspace built in a
     private or internal repository.
@@ -590,7 +623,7 @@ def sensitivity_refusal(member, clearance: str, visibility) -> str:
         return f"{member.slug}: its sensitivity is confidential, and a confidential bundle joins no workspace"
     if SENSITIVITY.index(s) > SENSITIVITY.index(clearance):
         return (f"{member.slug}: its sensitivity is {s}, and the domain has cleared {clearance} only; a person clears {s} "
-                f"by confirming `sensitivity: {s}` on the Domain concept, or the member leaves")
+                f"by confirming `sensitivity: {s}` on the Catalogue concept, or the member leaves")
     if s == "internal":
         seen = visibility()
         if seen not in ("private", "internal"):
@@ -661,7 +694,7 @@ def connect_public(address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, source_addre
     for *_, sockaddr in infos:
         if private_address(sockaddr[0]):
             raise Failed(f"{host} resolves to {sockaddr[0]}, a private address, which a member is not fetched from unless a "
-                         "person confirms private_addresses: allow on the Domain concept, or the build runs with --allow-local")
+                         "person confirms private_addresses: allow on the Catalogue concept, or the build runs with --allow-local")
     last: OSError | None = None
     for family, kind, proto, _, sockaddr in infos:
         sock = socket.socket(family, kind, proto)
@@ -704,7 +737,7 @@ class PublicHTTPSHandler(urllib.request.HTTPSHandler):
 
 
 def allow_private_from(top, domain_iri: str, bundle, confirmed: dict | None) -> None:
-    """Let the build reach private addresses when a person confirmed `private_addresses: allow` on the top Domain concept.
+    """Let the build reach private addresses when a person confirmed `private_addresses: allow` on the top Catalogue concept.
 
     Unlike the other settings, a check (--verify-only) does not take it as
     it stands: a pull request that sets it would open the runner's network
@@ -730,7 +763,7 @@ def refuse_private(url: str) -> None:
     host = urllib.parse.urlparse(url).hostname
     if private_host(host):
         raise Failed(f"{url}: {host} is a private address, which a member is not fetched from unless a person confirms "
-                     "private_addresses: allow on the Domain concept, or the build runs with --allow-local")
+                     "private_addresses: allow on the Catalogue concept, or the build runs with --allow-local")
 
 
 class Redirects(urllib.request.HTTPRedirectHandler):
@@ -1417,11 +1450,11 @@ WORKSPACE_LOCK = "workspace/workspace.lock.yaml"
 
 
 def released_lock(member: Member, domain_iri: str | None, cache: pathlib.Path, max_bytes: int, attest: bool) -> tuple[dict, str] | None:
-    """The lock in the workspace a member domain released, checked, with the workspace's file name; None when its concept names none.
+    """The lock in the workspace a member catalogue released, checked, with the workspace's file name; None when its concept names none.
 
     The zip is checked against its checksum and attestation, as a bundle zip
     is, and only its lock is read. The lock must name the member's base_iri
-    and, when `domain_iri` is given, that Domain concept from the member's
+    and, when `domain_iri` is given, that Catalogue concept from the member's
     zip, so that one domain's workspace never stands in for another's. The
     members script unpacks no zip on a move, so it checks only the base_iri.
     """
@@ -1837,9 +1870,9 @@ def union_elements(loaded: dict, records: list[dict], links: list[dict], vocab) 
 
     A node also names its bundle by slug, and `meta.bundles` gives each
     bundle's title, namespace, version and source. A node carries a
-    concept's review date, `stale_after`, instead of the export's `stale`,
-    so a page judges staleness on the day it draws the graph. The page reads
-    its first ten characters, since the toolkit gives a date or a datetime.
+    concept's review date, `stale_after`, as written, instead of the
+    export's `stale`, so a page judges staleness on the day it draws the
+    graph. A value that does not read as a date is past, as OKF 0.3 says.
     """
     from lokf.export import to_cytoscape
 
@@ -1878,53 +1911,131 @@ def link_counts(links: list[dict]) -> list[dict]:
     return [{"from": f, "to": t, "slot": s, "count": n} for (f, t, s), n in sorted(counts.items())]
 
 
+#: SPARQL that binds ?t to the time ?at holds, in UTC, as lokf reads one: an
+#: RFC 3339 date, as its midnight in UTC, or a date and time with Z or an
+#: offset. The variable ?t stays unbound for any other value: a day the
+#: calendar lacks, an hour past 23, a year before 1 or past 9999, in UTC too.
+#: knowledge-report.sh reads a time the same way in norm(). The offset is
+#: taken away here in whole numbers, since SPARQL 1.1 has no function that
+#: moves a time to UTC, and a cast alone refuses an offset past 14 hours,
+#: which RFC 3339 allows. So a day read from ?t is the day in UTC. A fraction
+#: of a second keeps its first six digits, which are all lokf keeps. Each sum
+#: that mixes a minus and a plus is in brackets, since pyoxigraph 0.5 reads
+#: a - b + c as a - (b + c).
+TIME_OF_AT = """BIND(UCASE(STR(?at)) AS ?atText)
+    BIND(REGEX(?atText, "^[0-9]{4}-[0-9]{2}-[0-9]{2}(T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9]))?$") AS ?atReads)
+    BIND(IF(?atReads, xsd:integer(SUBSTR(?atText, 1, 4)), ?none) AS ?atY)
+    BIND(xsd:integer(SUBSTR(?atText, 6, 2)) AS ?atMo)
+    BIND(xsd:integer(SUBSTR(?atText, 9, 2)) AS ?atD)
+    BIND(STRLEN(?atText) > 10 AS ?atTimed)
+    BIND(IF(?atTimed && !STRENDS(?atText, "Z"), SUBSTR(?atText, STRLEN(?atText) - 5), "+00:00") AS ?atOff)
+    BIND(IF(STRSTARTS(?atOff, "-"), -1, 1) AS ?atSign)
+    BIND(IF(?atTimed, xsd:integer(SUBSTR(?atText, 15, 2)), 0) - (?atSign * xsd:integer(SUBSTR(?atOff, 5, 2))) AS ?atMinutes)
+    BIND(IF(?atMinutes < 0, -1, IF(?atMinutes > 59, 1, 0)) AS ?atCarry)
+    BIND((IF(?atTimed, xsd:integer(SUBSTR(?atText, 12, 2)), 0) + ?atCarry) - (?atSign * xsd:integer(SUBSTR(?atOff, 2, 2))) AS ?atHours)
+    BIND(IF(?atHours < 0, -1, IF(?atHours > 23, 1, 0)) AS ?atShift)
+    BIND(REGEX(SUBSTR(?atText, 1, 4), "^(([02468][048]|[13579][26])00|[0-9]{2}(0[48]|[2468][048]|[13579][26]))$") AS ?atLeap)
+    BIND(IF(?atMo = 2, IF(?atLeap, 29, 28), IF(?atMo IN (4, 6, 9, 11), 30, 31)) AS ?atLength)
+    BIND(IF(?atMo = 3, IF(?atLeap, 29, 28), IF(?atMo IN (5, 7, 10, 12), 30, 31)) AS ?atBefore)
+    BIND(?atD + ?atShift AS ?atNext)
+    BIND(IF(?atNext < 1, ?atMo - 1, IF(?atNext > ?atLength, ?atMo + 1, ?atMo)) AS ?atMonth)
+    BIND(IF(?atMonth < 1, ?atY - 1, IF(?atMonth > 12, ?atY + 1, ?atY)) AS ?atYear)
+    BIND(IF(?atTimed, REPLACE(REPLACE(SUBSTR(?atText, 18), "(Z|[+-][0-9]{2}:[0-9]{2})$", ""), "^(..[.][0-9]{6}).*$", "$1"), "00") AS ?atSeconds)
+    BIND(IF(?atY >= 1 && ?atMo >= 1 && ?atMo <= 12 && ?atD >= 1 && ?atD <= ?atLength && ?atYear >= 1 && ?atYear <= 9999,
+            xsd:dateTime(CONCAT(SUBSTR(STR(10000 + ?atYear), 2), "-", SUBSTR(STR(100 + IF(?atMonth < 1, 12, IF(?atMonth > 12, 1, ?atMonth))), 2), "-",
+                                SUBSTR(STR(100 + IF(?atNext < 1, ?atBefore, IF(?atNext > ?atLength, 1, ?atNext))), 2), "T",
+                                SUBSTR(STR(100 + (?atHours - (24 * ?atShift))), 2), ":", SUBSTR(STR(100 + (?atMinutes - (60 * ?atCarry))), 2), ":", ?atSeconds, "Z")), ?none) AS ?t)"""
+
 QUERIES = {
     "labels.rq": """# Each concept's trust label, with the bundle that asserted it (GRAPH ?g binds its base_iri).
-# The same rules as knowledge-report.sh, against the clock at the moment of the query:
-# the latest confirmation by a person counts, a retired concept reads as retired,
-# a draft says so, and a review date of today or earlier is named. One row per concept.
-# Two times are compared as times, so one written with an offset sorts by its
-# moment. Where an engine cannot compare them, the spellings are compared.
+# The same rules as knowledge-report.sh, against the clock at the moment of the query.
+# Only an event at or after the last change counts, the later of generated and revised,
+# as OKF 0.3 section 5.3 says. An event counts when its actor has the shape OKF section 7
+# gives one, and is a person's when that actor is human: and an id. A time counts only when it reads as OKF section 5 writes
+# one. When the time of a change does not read, no event is current. The latest
+# confirmation by a person counts, a retired concept reads as retired, and a draft says
+# so. A status that OKF does not define is flagged, since OKF 0.3 reads its concept as
+# not stable, and is shown when it is one word of at most 40 letters, digits, dots,
+# underscores and hyphens. A review date whose instant falls on today in UTC or earlier is
+# named, as is one that does not read as a date, which OKF 0.3 never reads as fresh. Each
+# day and each time is shown in UTC, whatever offset the value was written with. A
+# confirmation, or a check, and an edit on one day show their times, as
+# knowledge-report.sh shows them. One row per concept.
 # Open questions and a reader's disputes are body text and feedback, not graph
 # data, so a reopened draft reads only as reopened, and a dispute does not show.
 PREFIX lokf: <https://w3id.org/lokf/>
 PREFIX prov: <http://www.w3.org/ns/prov#>
 PREFIX schema: <http://schema.org/>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
 SELECT ?g ?c ?title ?label WHERE {
   { SELECT ?g ?c (SAMPLE(?name) AS ?title) WHERE { GRAPH ?g { ?c schema:name ?name . } } GROUP BY ?g ?c }
-  OPTIONAL { SELECT ?g ?c (MAX(?at) AS ?confirmed) WHERE {
-    GRAPH ?g { ?c lokf:verified ?h . ?h prov:wasAssociatedWith ?by ; prov:endedAtTime ?at . FILTER(STRSTARTS(STR(?by), "human:")) }
+  OPTIONAL { SELECT ?g ?c (MAX(?t) AS ?confirmed) WHERE {
+    GRAPH ?g { ?c lokf:verified ?h . ?h prov:wasAssociatedWith ?by ; prov:endedAtTime ?at . FILTER(REGEX(STR(?by), "^human:\\\\S+$")) }
+    TIME_OF_AT
   } GROUP BY ?g ?c }
-  OPTIONAL { SELECT ?g ?c (MAX(?at) AS ?edited) WHERE { GRAPH ?g { ?c prov:wasGeneratedBy ?gen . ?gen prov:endedAtTime ?at . } } GROUP BY ?g ?c }
-  OPTIONAL { SELECT ?g ?c (MIN(SUBSTR(STR(?due), 1, 10)) AS ?review) WHERE { GRAPH ?g { ?c schema:expires ?due . } } GROUP BY ?g ?c }
+  OPTIONAL { SELECT ?g ?c (MAX(?t) AS ?edited) (MAX(?bad) AS ?untimed) WHERE {
+    GRAPH ?g { { ?c prov:wasGeneratedBy ?e . } UNION { ?c lokf:revised ?e . } OPTIONAL { ?e prov:endedAtTime ?at . } }
+    TIME_OF_AT
+    BIND(IF(BOUND(?t), 0, 1) AS ?bad)
+  } GROUP BY ?g ?c }
+  OPTIONAL { SELECT ?g ?c (MAX(?t) AS ?checkedAt) WHERE {
+    GRAPH ?g { ?c lokf:verified ?v . ?v prov:wasAssociatedWith ?vby ; prov:endedAtTime ?at . FILTER(REGEX(STR(?vby), "^([^\\\\s:/]+:\\\\S+|[^\\\\s/]+/[^\\\\s/]+)$")) }
+    TIME_OF_AT
+  } GROUP BY ?g ?c }
+  OPTIONAL { SELECT ?g ?c (MIN(?due) AS ?at) WHERE { GRAPH ?g { ?c schema:expires ?due . } } GROUP BY ?g ?c }
+  TIME_OF_AT
+  BIND(BOUND(?t) AS ?dated)
+  BIND(REPLACE(REPLACE(STR(?at), "[\\\\s()]", " "), " {2,}", " ") AS ?shown)
+  BIND(IF(?dated, SUBSTR(STR(?t), 1, 10), IF(REGEX(?shown, "[^ ]"), REPLACE(?shown, "^ | $", ""), ?shown)) AS ?review)
+  BIND(COALESCE(?t <= xsd:dateTime(CONCAT(SUBSTR(STR(NOW()), 1, 10), "T23:59:59.999999Z")), true) AS ?due)
+  BIND(REPLACE(REPLACE(REPLACE(STR(?confirmed), "[+-]00:00$", "Z"), "([.][0-9]*[1-9])0+Z$", "$1Z"), "[.]0+Z$", "Z") AS ?confirmedAt)
+  BIND(REPLACE(REPLACE(REPLACE(STR(?edited), "[+-]00:00$", "Z"), "([.][0-9]*[1-9])0+Z$", "$1Z"), "[.]0+Z$", "Z") AS ?editedAt)
+  BIND(REPLACE(REPLACE(REPLACE(STR(?checkedAt), "[+-]00:00$", "Z"), "([.][0-9]*[1-9])0+Z$", "$1Z"), "[.]0+Z$", "Z") AS ?checkedText)
   OPTIONAL { SELECT ?g ?c (SAMPLE(STR(?s)) AS ?status) WHERE { GRAPH ?g { ?c schema:creativeWorkStatus ?s . } } GROUP BY ?g ?c }
-  BIND(EXISTS { GRAPH ?g { ?c lokf:verified ?any . } } AS ?checked)
+  BIND(COALESCE(?untimed = 1, false) AS ?unknown)
+  BIND(BOUND(?confirmed) && !?unknown AS ?person)
+  BIND(COALESCE(?person && BOUND(?edited) && ?edited > ?confirmed, false) AS ?changed)
+  BIND(COALESCE(!?unknown && BOUND(?checkedAt) && (!BOUND(?edited) || ?checkedAt >= ?edited), false) AS ?checked)
   BIND(COALESCE(?status, "") AS ?state)
-  BIND(COALESCE(BOUND(?confirmed) && BOUND(?edited) && COALESCE(?edited > ?confirmed, STR(?edited) > STR(?confirmed)), false) AS ?changed)
+  BIND(IF(STRLEN(?state) <= 40 && !REGEX(?state, "[^A-Za-z0-9._-]"), ?state, "that does not read") AS ?named)
   BIND(IF(?state = "deprecated", "retired", CONCAT(
-         IF(?changed, CONCAT("edited since a person last confirmed it (confirmed ", SUBSTR(STR(?confirmed), 1, 10), ", edited ", SUBSTR(STR(?edited), 1, 10), ")"),
-         IF(BOUND(?confirmed), CONCAT("confirmed by a person, ", SUBSTR(STR(?confirmed), 1, 10)),
-         IF(?checked, "checked by automation only", "nobody has checked this yet"))),
-         IF(?state = "draft", IF(BOUND(?confirmed), ", reopened", ", still a draft"), ""),
-         IF(COALESCE(?review <= SUBSTR(STR(NOW()), 1, 10), false), CONCAT(", past its review date (", ?review, ")"), ""))) AS ?label)
+         IF(?changed, IF(SUBSTR(?confirmedAt, 1, 10) = SUBSTR(?editedAt, 1, 10),
+                         CONCAT("edited since a person last confirmed it (confirmed ", ?confirmedAt, ", edited ", ?editedAt, ")"),
+                         CONCAT("edited since a person last confirmed it (confirmed ", SUBSTR(?confirmedAt, 1, 10), ", edited ", SUBSTR(?editedAt, 1, 10), ")")),
+         IF(?person, CONCAT("confirmed by a person, ", SUBSTR(STR(?confirmed), 1, 10)),
+         IF(?checked, "checked by automation only",
+         IF(!?unknown && BOUND(?checkedAt) && BOUND(?edited), IF(SUBSTR(?checkedText, 1, 10) = SUBSTR(?editedAt, 1, 10),
+                         CONCAT("edited since automation last checked it (checked ", ?checkedText, ", edited ", ?editedAt, ")"),
+                         CONCAT("edited since automation last checked it (checked ", SUBSTR(?checkedText, 1, 10), ", edited ", SUBSTR(?editedAt, 1, 10), ")")),
+         "nobody has checked this yet")))),
+         IF(?state = "draft", IF(?person, ", reopened", ", still a draft"),
+         IF(?state = "" || ?state = "stable", "", CONCAT(", status ", ?named))),
+         IF(BOUND(?at) && (!?dated || ?due), CONCAT(", past its review date (", ?review, IF(?dated, "", ", which does not read as a date"), ")"), ""))) AS ?label)
 }
 ORDER BY ?g ?c
 """,
     "moved.rq": """# Members whose concept in the domain bundle was edited after a person last confirmed it:
-# the members that moved since the domain was confirmed.
+# the members that moved since the domain was confirmed. The edit is the later of generated and
+# revised. A member is known by its type name, which the graph holds as a class when the domain
+# vocabulary was read and as schema:additionalType when not. HAVING counts the events itself,
+# since the names ?edited and ?lastConfirmed are not bound until the rows are chosen. An edit
+# with no time counts as one since the confirmation, since nothing says the confirmation follows it.
 PREFIX lokf: <https://w3id.org/lokf/>
 PREFIX prov: <http://www.w3.org/ns/prov#>
 PREFIX schema: <http://schema.org/>
 PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
-SELECT ?member ?title ?edited (MAX(?at) AS ?lastConfirmed) WHERE {
+SELECT ?member ?title (MAX(?e) AS ?edited) (MAX(?at) AS ?lastConfirmed) WHERE {
   GRAPH ?g {
-    ?member rdf:type ?t ; schema:name ?title ; prov:wasGeneratedBy ?gen . ?gen prov:endedAtTime ?edited .
-    FILTER(STRENDS(STR(?t), "MemberBundle") || STRENDS(STR(?t), "MemberDomain"))
-    OPTIONAL { ?member lokf:verified ?v . ?v prov:wasAssociatedWith ?by ; prov:endedAtTime ?at . FILTER(STRSTARTS(STR(?by), "human:")) }
+    ?member rdf:type|schema:additionalType ?t ; schema:name ?title .
+    FILTER(STRENDS(STR(?t), "MemberBundle") || STRENDS(STR(?t), "MemberCatalogue") || STRENDS(STR(?t), "MemberDomain"))
+    { ?member prov:wasGeneratedBy ?gen . } UNION { ?member lokf:revised ?gen . }
+    OPTIONAL { ?gen prov:endedAtTime ?e . }
+    OPTIONAL { ?member lokf:verified ?v . ?v prov:wasAssociatedWith ?by ; prov:endedAtTime ?at . FILTER(REGEX(STR(?by), "^human:\\\\S+$")) }
   }
 }
-GROUP BY ?member ?title ?edited
-HAVING (!BOUND(?lastConfirmed) || COALESCE(?edited > MAX(?at), STR(?edited) > STR(MAX(?at))))
+GROUP BY ?member ?title
+HAVING (COUNT(?at) = 0 || SUM(IF(BOUND(?e), 0, 1)) > 0 || COALESCE(MAX(?e) > MAX(?at), STR(MAX(?e)) > STR(MAX(?at))))
+
 ORDER BY ?member
 """,
     "unowned.rq": """# Typed-relation targets that lie in no member's namespace: the first half of the gate, as SPARQL over the lock graph's void:uriSpace list.
@@ -1982,7 +2093,7 @@ def stored_queries() -> dict[str, str]:
     gated = ", ".join(f"<{uri}>" for uri in gate_predicates())
     types = " ".join(f"({json.dumps(name)} <{rel.uri}>)" for name, rel in vocab.relation_types.items())
     gated_types = " ".join(f"({json.dumps(name)} <{uri}>)" for name, uri in gate_types().items())
-    fill = {"RELATION_PREDICATES": every, "GATE_PREDICATES": gated, "RELATION_TYPES": types, "GATE_TYPES": gated_types}
+    fill = {"RELATION_PREDICATES": every, "GATE_PREDICATES": gated, "RELATION_TYPES": types, "GATE_TYPES": gated_types, "TIME_OF_AT": TIME_OF_AT}
     out = {}
     for name, text in QUERIES.items():
         for key in sorted(fill, key=len, reverse=True):  # GATE_TYPES before a shorter key it contains, were there one
@@ -2022,7 +2133,7 @@ def _build(args, tmp: pathlib.Path, note_new) -> int:
     top = top_domain(bundle, domains)
     domain_iri = bundle.iri(top)
     # The gate policy, the depth and the clearance are the domain's claims too:
-    # a build takes them as a person last confirmed the Domain concept, the
+    # a build takes them as a person last confirmed the Catalogue concept, the
     # defaults when no person has, and --verify-only as they stand.
     settings, how = (top.data, "") if args.verify_only else confirmed_text(top, domain_iri, bundle.resolve(top.concept_id), True)
     if settings is None:
@@ -2037,7 +2148,7 @@ def _build(args, tmp: pathlib.Path, note_new) -> int:
         raise Failed(f"{top.path}: unowned_targets must be fail or report, not {policy!r}")
     clearance = str(settings.get("sensitivity") or "public")
     if clearance not in SENSITIVITY[:2]:
-        raise Failed(f"{top.path}: sensitivity on the Domain concept is the most sensitive member its workspace may hold, public or internal, not {clearance!r}")
+        raise Failed(f"{top.path}: sensitivity on the Catalogue concept is the most sensitive member its workspace may hold, public or internal, not {clearance!r}")
     # A clearance lowered in the text as it stands counts at once, as a
     # member's raised sensitivity does: a person confirms what clears more.
     standing = str(top.data.get("sensitivity") or "public")
@@ -2210,9 +2321,9 @@ def _build(args, tmp: pathlib.Path, note_new) -> int:
         if sub_domains:
             member.is_domain = True
             if not member.declared_domain:
-                say(f"{member.slug}: its zip is a domain; type the concept MemberDomain, so that `members` names the workspace that domain releases")
+                say(f"{member.slug}: its zip is a domain; type the concept MemberCatalogue, or MemberDomain where the vocabulary is still domain.yaml, so that `members` names the workspace that domain releases")
             if depth >= max_depth:
-                raise Failed(f"{member.slug}: a domain at tier {depth}, and this domain's max_depth is {max_depth}; set max_depth on the Domain concept to follow it")
+                raise Failed(f"{member.slug}: a domain at tier {depth}, and this domain's max_depth is {max_depth}; set max_depth on the Catalogue concept to follow it")
             sub_top = top_domain(sub_bundle, sub_domains)
             sub_iri = sub_bundle.iri(sub_top)
             # That domain's person confirms its members, so a check here
@@ -2236,9 +2347,9 @@ def _build(args, tmp: pathlib.Path, note_new) -> int:
                 queue.append((below, depth + 1))
             say(f"{member.slug}: a domain of {len(sub_members)} members, followed")
         elif member.declared_domain:
-            raise Failed(f"{member.slug}: the concept is a MemberDomain, but the zip holds no concept of type Domain")
+            raise Failed(f"{member.slug}: the concept is a MemberCatalogue, but the zip holds no concept of type Catalogue")
         elif member.workspace_url:
-            raise Failed(f"{member.slug}: the concept names a workspace, {member.workspace_name}, but its zip holds no concept of type Domain")
+            raise Failed(f"{member.slug}: the concept names a workspace, {member.workspace_name}, but its zip holds no concept of type Catalogue")
     lock = {
         "knowledge_federate_lock": "4",
         "domain": domain_iri,
@@ -2272,7 +2383,7 @@ def _build(args, tmp: pathlib.Path, note_new) -> int:
     loaded: dict = {}  # base_iri -> the bundle as lokf loads it, for the links between bundles
     fit: list[str] = []
     domain_copy = work / "domain" / ".lokf" / "knowledge"
-    shutil.copytree(knowledge, domain_copy, ignore=shutil.ignore_patterns(".obsidian"))
+    shutil.copytree(knowledge, domain_copy, ignore=shutil.ignore_patterns(".*"))
     parsed[domain_copy] = bundle
     bundles = [("domain", domain_copy, None)] + [(m.slug, kdir, m) for m, _, kdir, _ in resolved]
     for slug, kdir, member in sorted(bundles, key=lambda b: b[2].base_iri if b[2] else domain_base):
@@ -2313,7 +2424,7 @@ def _build(args, tmp: pathlib.Path, note_new) -> int:
             check = run_lokf(["validate", str(kdir)])
             fit.append(f"- `{slug}`: " + ("validates against LOKF core" if check.returncode == 0 else "does not validate against LOKF core alone (a domain vocabulary of its own, or types outside LOKF): " + (check.stderr or check.stdout).strip().splitlines()[-1][:200]))
         try:
-            meta = read_frontmatter(kdir / "index.md") if opens_with_block((kdir / "index.md").read_text(encoding="utf-8")) else {}
+            meta = index_of((kdir / "index.md").read_text(encoding="utf-8"))
         except (ValueError, yaml.YAMLError):
             meta = {}
         pub = meta.get("publisher") or {}
@@ -2501,7 +2612,7 @@ def write_index(new: pathlib.Path, domain_title: str, domain_iri: str, snapshot_
     lines = [f"# {domain_title}: the workspace", "",
              f"The graph built from the releases the domain <{domain_iri}> names, one named graph per bundle, named by that bundle's `base_iri`, with the lock as a graph of its own, <{snapshot_iri}>. Built on {today}; the members and their versions below are the lock's, 'Named by' is the bundle whose domain concept names each (two when two domains name one bundle at one release), and each health line is that member's own at the release named, computed when this was built. A trust label is never stored: `queries/labels.rq` computes each from the events at the moment it runs.",
              "", "Read a member's own `index.md` first, then its concepts; `export/<slug>/concepts.jsonld` holds every concept of a bundle with its body.", "",
-             *(["It holds internal metadata, which a person cleared on the Domain concept: keep it inside the organisation. The federation workflow attaches it to the release and leaves it off the site.", ""]
+             *(["It holds internal metadata, which a person cleared on the Catalogue concept: keep it inside the organisation. The federation workflow attaches it to the release and leaves it off the site.", ""]
                if sensitivity != "public" else []),
              "## Members", "", "| Bundle | Version | Namespace | Named by | Licence | Health at this release |", "| --- | --- | --- | --- | --- | --- |"]
 
@@ -2510,7 +2621,7 @@ def write_index(new: pathlib.Path, domain_title: str, domain_iri: str, snapshot_
         titles = []
         for parent in r.get("member_of") or []:
             owner = max((x for x in records if parent.startswith(x["base_iri"])), key=lambda x: len(x["base_iri"]), default=None)
-            titles.append(owner["title"] if owner else parent)
+            titles.append(cell(owner["title"] if owner else parent))
         return ", ".join(titles)
 
     for r in records:
@@ -2529,25 +2640,25 @@ def write_index(new: pathlib.Path, domain_title: str, domain_iri: str, snapshot_
     if links:
         lines += ["Typed relations in one bundle whose target is a concept of another, counted by slot. `queries/links.rq` counts them over the graph.", "",
                   "| From | To | Slot | Links |", "| --- | --- | --- | --- |"]
-        lines += [f"| {titles.get(x['from'], x['from'])} | {titles.get(x['to'], x['to'])} | `{x['slot']}` | {x['count']} |" for x in links]
+        lines += [f"| {titles.get(x['from']) or cell(x['from'])} | {titles.get(x['to']) or cell(x['to'])} | `{x['slot']}` | {x['count']} |" for x in links]
     else:
         lines.append("No typed relation in one bundle names a concept of another yet.")
     if held:
         lines += ["", "## Held at its last good state", "",
                   "A member whose confirmed release could not be fetched is built as the previous workspace held it, as section 11.5 of the LOKF specification has an unreachable member degrade to its last good state.", ""]
-        lines += [f"- {m.title} at {m.version}: {m.held}." for m in sorted(held, key=lambda m: m.base_iri)]
+        lines += [f"- {cell(m.title)} at {cell(m.version)}: {cell(m.held, 300)}." for m in sorted(held, key=lambda m: m.base_iri)]
     if unfetched:
         lines += ["", "## Left out until its file can be fetched", "",
                   "A member the previous workspace did not hold has no last good state, so a release builds without it while its file cannot be fetched.", ""]
-        lines += [f"- <{u['concept'] or u['base_iri']}> at {u['version']}: {u['reason']}." for u in sorted(unfetched, key=lambda u: u["base_iri"])]
+        lines += [f"- {angled(u['concept'] or u['base_iri'])} at {cell(u['version'])}: {cell(u['reason'], 300)}." for u in sorted(unfetched, key=lambda u: u["base_iri"])]
     if waiting:
         lines += ["", "## Waiting for a person", "",
                   "A member joins at a release only once a person confirms the member concept that names it. Until then the workspace keeps the release a person last confirmed, or leaves the member out when there is none.", ""]
         for w in sorted(waiting, key=lambda w: w["concept"]):
-            kept = f"built at {w['built']}" if w.get("built") else "left out"
-            lines.append(f"- <{w['concept']}>: {w['proposed'] or 'a release'} waits; {kept}.")
+            kept = f"built at {cell(w['built'])}" if w.get("built") else "left out"
+            lines.append(f"- {angled(w['concept'])}: {cell(w['proposed']) or 'a release'} waits; {kept}.")
     lines += ["", "## Files", "",
-              "- `workspace.lock.yaml`: one entry per member, with its zip, checksum and namespace and the member concepts that name it. An entry also names the schema released with its bundle when there is one, and for a member domain the workspace it released when its concept names one. Under `links`, the lock counts the links between members; under `graphs`, it says where each graph lies in `graph.nq`, with its digest, and which other bundles' namespaces it names, so the MCP server loads a graph only when a walk reaches it; under `waiting`, it lists each member concept that waits for a person's confirmation; under a member's `held`, why it is held at its last good state; and under `unfetched`, each member left out because its file could not be fetched.",
+              "- `workspace.lock.yaml`: one entry per member, with its zip, checksum and namespace and the member concepts that name it. An entry also names the schema released with its bundle when there is one, and for a member catalogue the workspace it released when its concept names one. Under `links`, the lock counts the links between members; under `graphs`, it says where each graph lies in `graph.nq`, with its digest, and which other bundles' namespaces it names, so the MCP server loads a graph only when a walk reaches it; under `waiting`, it lists each member concept that waits for a person's confirmation; under a member's `held`, why it is held at its last good state; and under `unfetched`, each member left out because its file could not be fetched.",
               "- `lokf-registry.yaml` and `registry.jsonld`: the registry the LOKF specification's section 11 describes, which routes any IRI to its owner by the longest `base_iri` prefix.",
               "- `graph.nq`: every bundle's triples in its own named graph, plus the lock graph, as N-Quads, graph by graph in IRI order and each graph's lines sorted.",
               "- `graph.json`: every bundle's concepts and typed relations as cytoscape.js elements, each node naming its bundle, with the links between bundles marked `cross`.",
@@ -2652,31 +2763,45 @@ def open_librarian_pr() -> bool:
     return done.returncode == 0 and bool(json.loads(done.stdout or "[]"))
 
 
+#: A time as OKF section 5 writes one, and lokf reads it: an RFC 3339 date,
+#: or a date and time with seconds and an offset.
+OKF_TIME = re.compile(r"\d{4}-\d{2}-\d{2}(?:[Tt]\d{2}:[0-5]\d:[0-5]\d(?:\.\d+)?(?:[Zz]|[+-](?:[01]\d|2[0-3]):[0-5]\d))?")
+
+
 def when(value) -> dt.datetime | None:
-    """A provenance time as an aware datetime, or None when it is not one. The toolkit's parser gives times as ISO text, and one with no offset is read as UTC."""
+    """A provenance time as an aware datetime, as lokf reads it: a date is its midnight in UTC. None for any other value, a time with no offset included."""
+    if isinstance(value, dt.datetime):
+        return value if value.utcoffset() is not None else None
+    if isinstance(value, dt.date):
+        return dt.datetime.combine(value, dt.time(), tzinfo=dt.timezone.utc)
+    text = str(value) if value is not None else ""
+    if not OKF_TIME.fullmatch(text):
+        return None
     try:
-        t = dt.datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+        if len(text) == 10:
+            return dt.datetime.combine(dt.date.fromisoformat(text), dt.time(), tzinfo=dt.timezone.utc)
+        return dt.datetime.fromisoformat(text.upper().replace("Z", "+00:00"))
     except ValueError:
         return None
-    return t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
+
+
+def last_change(data: dict) -> tuple[dt.datetime | None, bool]:
+    """A concept's last change, the later of `generated.at` and `revised.at`, or None when it records neither; and whether a change it records has a time that does not read."""
+    times = []
+    for key in ("generated", "revised"):
+        record = data.get(key)
+        if record is None or record == "" or record == []:
+            continue
+        changed = when(record.get("at")) if isinstance(record, dict) else None
+        if changed is None:
+            return None, True
+        times.append(changed)
+    return (max(times) if times else None), False
 
 
 def confirmed_by_person(data: dict) -> bool:
-    """Whether a person confirmed the concept as it stands, by the rule knowledge-report.sh uses.
-
-    That takes a `verified` event whose actor starts human:, and no edit
-    stamped after the latest such event, because a later edit means the
-    person confirmed an earlier text.
-    """
-    events = data.get("verified")
-    events = [events] if isinstance(events, dict) else events if isinstance(events, list) else []
-    times = [when(e.get("at")) for e in events if isinstance(e, dict) and str(e.get("by", "")).startswith("human:")]
-    if not times:
-        return False
-    generated = data.get("generated")
-    edited = when(generated.get("at")) if isinstance(generated, dict) else None
-    confirmed = max((t for t in times if t is not None), default=None)
-    return not (edited and confirmed and edited > confirmed)
+    """Whether a person confirmed the concept as it stands: a person's event that confirming_events keeps, since a later change means the person confirmed an earlier text."""
+    return bool(confirming_events(data))
 
 
 def written_by_person(data: dict) -> bool:
@@ -2857,7 +2982,7 @@ def zip_base_iri(zip_path: pathlib.Path, what: str) -> str:
     """The base_iri a release zip's knowledge/index.md names, read without unpacking the zip, which obtain() has checked."""
     try:
         with zipfile.ZipFile(zip_path) as zf:
-            meta = frontmatter_of(zf.read("knowledge/index.md").decode("utf-8"))
+            meta = index_of(zf.read("knowledge/index.md").decode("utf-8"))
     except (KeyError, zipfile.BadZipFile, UnicodeDecodeError, ValueError, TypeError, yaml.YAMLError) as e:
         raise Failed(f"{what}: the zip holds no readable knowledge/index.md ({e})") from e
     base_iri = str(meta.get("base_iri") or "")
@@ -2962,7 +3087,7 @@ def verify_schema(member: Member, cache: pathlib.Path, attest: bool, max_bytes: 
 
 
 def verify_workspace(member: Member, cache: pathlib.Path, max_bytes: int, attest: bool, domain_iri: str | None = None) -> str:
-    """The workspace a member domain released, fetched and checked as the build checks it; the verdict as one clause, or "" when there is none."""
+    """The workspace a member catalogue released, fetched and checked as the build checks it; the verdict as one clause, or "" when there is none."""
     if not released_lock(member, domain_iri, cache, max_bytes, attest):
         return ""
     return f"; workspace {member.workspace_name} checked, and its lock is that domain's"
@@ -3084,7 +3209,7 @@ def served_slug(base_iri: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", (parts[-1] if parts else parsed.netloc.split(".")[0]).lower()).strip("-") or "member"
 
 
-def served_add(spec: str, knowledge: pathlib.Path, domain_iri: str, cache: pathlib.Path, book: pathlib.Path, args, taken: dict, ops: list[dict], handoff: list[str]) -> None:
+def served_add(spec: str, knowledge: pathlib.Path, domain_iri: str, nested: str, cache: pathlib.Path, book: pathlib.Path, args, taken: dict, ops: list[dict], handoff: list[str]) -> None:
     """Draft a member concept for a bundle that releases no zip, from the concepts.jsonld its site serves at this address, as a create for the pen."""
     url = spec if spec.endswith(".jsonld") else spec.rstrip("/") + "/concepts.jsonld"
     folder = url.rsplit("/", 1)[0]
@@ -3102,7 +3227,7 @@ def served_add(spec: str, knowledge: pathlib.Path, domain_iri: str, cache: pathl
     try:
         refuse_private(folder + "/index.md")
         text = http_get(folder + "/index.md", max_bytes=1_000_000, member=True).decode("utf-8")
-        meta = frontmatter_of(text) if opens_with_block(text) else {}
+        meta = index_of(text)
     except (OSError, http.client.HTTPException, Failed, UnicodeDecodeError, ValueError, yaml.YAMLError):
         meta = {}
     if meta.get("base_iri") not in (None, base):
@@ -3120,7 +3245,7 @@ def served_add(spec: str, knowledge: pathlib.Path, domain_iri: str, cache: pathl
     body = (f"# Overview\n\nThis member is the knowledge bundle the site at <{folder}/> serves, which releases no zip.{quoted}"
             f" Its site served `{dist['name']}`, every concept's frontmatter and body as lokf export writes them, on {day};"
             f" the build fetches that file, checks it against the checksum here, and writes it out as the bundle. Its {count} concepts are in the namespace `{base}`.{in_turn}\n")
-    fm = {"type": "MemberDomain" if sub_domains else "MemberBundle", "genre": "reference", "title": title,
+    fm = {"type": nested if sub_domains else "MemberBundle", "genre": "reference", "title": title,
           "description": f"The bundle the site at {folder}/ serves, as its concepts.jsonld on {day}.", "resource": folder + "/",
           "base_iri": base, "version": day, "release": folder + "/", "distribution": [dist], "isPartOf": [domain_iri]}
     ops.append({"op": "create", "path": where, "frontmatter": fm, "body": body,
@@ -3155,7 +3280,7 @@ def move_member(c, cache: pathlib.Path, book: pathlib.Path, args, ops: list[dict
     confirmed = confirmed_by_person(c.data)
     if tag == member.version:
         # A domain host attaches its workspace after its bundle zip, so a
-        # member domain moved in between names none, and this proposes the
+        # member catalogue moved in between names none, and this proposes the
         # workspace once the release has it. A run of that workflow started
         # by hand attaches the workspace again with other bytes, since its
         # index carries the day it was built, so this proposes the new
@@ -3295,7 +3420,7 @@ def _members(args, tmp: pathlib.Path) -> int:
     added = 0
     for spec in args.add or []:
         if spec.startswith(("http://", "https://")):
-            served_add(spec, knowledge, domain_iri, cache, book, args, taken, ops, handoff)
+            served_add(spec, knowledge, domain_iri, nested_type(top), cache, book, args, taken, ops, handoff)
             added += 1
             continue
         owner, _, repo = spec.partition("/")
@@ -3316,13 +3441,13 @@ def _members(args, tmp: pathlib.Path) -> int:
         zip_path, verdict = obtain(probe, cache, args.max_bytes, not args.no_attestation)
         verdict += verify_schema(probe, cache, not args.no_attestation, args.max_bytes)
         kdir = unpack(zip_path, tmp / "add" / slug)
-        meta = read_frontmatter(kdir / "index.md")
+        meta = index_of((kdir / "index.md").read_text(encoding="utf-8"))
         base_iri = str(meta.get("base_iri") or "")
         if not base_iri:
             raise Failed(f"{owner}/{repo}: the zip's index.md names no base_iri")
         check_namespace(f"{owner}/{repo}", base_iri, taken)
         taken[base_iri] = path[:-3]
-        # A release that holds a Domain concept is a domain in turn, whose
+        # A release that holds a Catalogue concept is a domain in turn, whose
         # members the build follows. The concept also names the workspace the
         # release carries, checked as the build checks it, so that a member
         # that waits there is built at the release that domain's build took.
@@ -3353,7 +3478,7 @@ def _members(args, tmp: pathlib.Path) -> int:
                 + f", and the release workflow attached the bundle as `{zip_asset['name']}`, with a `.sha256` file and a build attestation"
                 + (f", and the bundle's schema as `{probe.schema_name}`" if probe.schema_url else "")
                 + f". Its concepts are in the namespace `{base_iri}`.{in_turn}\n")
-        fm = {"type": "MemberDomain" if sub_domains else "MemberBundle", "genre": "reference", "title": title, "description": description, "resource": release_url,
+        fm = {"type": nested_type(top) if sub_domains else "MemberBundle", "genre": "reference", "title": title, "description": description, "resource": release_url,
               "base_iri": base_iri, "version": tag, "release": release_url, "distribution": distribution, "isPartOf": [domain_iri]}
         ops.append({"op": "create", "path": path, "frontmatter": fm, "body": body,
                     "log": f"**Added**: {title}, {owner}/{repo} at {tag}; a person confirms the member to admit it."})
@@ -3427,7 +3552,7 @@ def lock_changes(old: dict, new: dict) -> list[str]:
     after = {str(m.get("base_iri")): m for m in new.get("members") or [] if isinstance(m, dict)}
 
     def name(m: dict) -> str:
-        return str(m.get("title") or m.get("slug") or m.get("base_iri"))
+        return cell(m.get("title") or m.get("slug") or m.get("base_iri"))
 
     out = []
     for iri in sorted(after.keys() - before.keys(), key=lambda i: name(after[i])):
@@ -3445,10 +3570,10 @@ def lock_changes(old: dict, new: dict) -> list[str]:
         out.append(f"- **{name(before[iri])}** left; the workspace held it at {before[iri].get('version')}.")
     for iri in sorted(after, key=lambda i: name(after[i])):
         if after[iri].get("held"):
-            out.append(f"- **{name(after[iri])}** is held at its last good state, {after[iri].get('version')}: {after[iri]['held']}.")
+            out.append(f"- **{name(after[iri])}** is held at its last good state, {cell(after[iri].get('version'))}: {cell(after[iri]['held'], 300)}.")
     for u in new.get("unfetched") or []:
         if isinstance(u, dict):
-            out.append(f"- <{u.get('concept') or u.get('base_iri')}> is left out at {u.get('version')}, because its file could not be fetched: {u.get('reason')}.")
+            out.append(f"- {angled(u.get('concept') or u.get('base_iri'))} is left out at {cell(u.get('version'))}, because its file could not be fetched: {cell(u.get('reason'), 300)}.")
     if "links" in new:
         titles = {**{i: name(m) for i, m in before.items()}, **{i: name(m) for i, m in after.items()}}
         counted = {}
@@ -3625,6 +3750,13 @@ def frontmatter_of(text: str) -> dict:
         return read_frontmatter(path)
 
 
+def index_of(text: str) -> dict:
+    """A bundle's index.md frontmatter as the toolkit reads an index, which does not need a `type`, or {} for a page without a block."""
+    from lokf.parse import parse_index_text
+
+    return parse_index_text(text, "index.md")
+
+
 def concept_markdown(doc: dict) -> str:
     """A concept of a concepts.jsonld as the Markdown file it was exported from: its frontmatter, less the IRI lokf export adds, then its body."""
     front = {k: v for k, v in doc.items() if k not in ("id", "body") and not k.startswith("@")}
@@ -3695,7 +3827,9 @@ def query(args) -> int:
     cols = list(rows[0].keys())
     print("\t".join(cols))
     for row in rows:
-        print("\t".join(str(row.get(c, "")) for c in cols))
+        # A tab or a line end inside a value shows as a space: it would move
+        # the cells after it, a concept's label among them, or begin a row.
+        print("\t".join(re.sub(r"[\t\n\r\x0b\x0c\x1c-\x1e\x85\u2028\u2029]", " ", str(row.get(c, ""))) for c in cols))
     return 0
 
 
@@ -3918,6 +4052,13 @@ def mcp_server(args) -> int:
         from mcp.server.mcpserver import MCPServer
     except ImportError:  # the SDK before 2.0 named it FastMCP
         from mcp.server.fastmcp import FastMCP as MCPServer
+    from mcp.types import ToolAnnotations
+
+    # Every tool reads and none writes, so a client can run each without
+    # asking. read_document may fetch a concept's source, so it alone reaches
+    # outside the workspace.
+    reads = ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False)
+    fetches = ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=True)
 
     ws = Workspace(open_snapshot(args), lazy=True, scope=args.member)
     domain = str(ws.lock.get("domain") or "")
@@ -3977,7 +4118,7 @@ def mcp_server(args) -> int:
     def graph_of(q) -> str | None:
         return q.graph_name.value if isinstance(q.graph_name, ox.NamedNode) else None
 
-    @server.tool()
+    @server.tool(annotations=reads)
     def resolve_iri(iri: str) -> dict:
         """Which bundle owns an IRI, and what it names: {iri, owner: {slug, base_iri, version, title, repository, source_base}, concept: {path, type, title, description, trust, source_url}}. owner is null for an IRI outside every member's namespace; concept is null for a namespace or a bundle's index."""
         owner = ws.owner(iri)
@@ -3987,19 +4128,23 @@ def mcp_server(args) -> int:
         found = ws.document(iri)
         got = ws.markdown(*found[:2], iri, found[2], live=False) if found and not found[1].endswith("/index.md") else None
         if got is not None:
-            data = frontmatter_of(got[0])
+            try:
+                data = frontmatter_of(got[0])
+                summary = trust.trust_summary(data)
+            except (ValueError, yaml.YAMLError):  # a page the toolkit does not read as a concept: its path, with no label
+                data, summary = {}, None
             out["concept"] = {"path": found[1], "type": data.get("type"), "title": data.get("title"),
-                              "description": data.get("description"), "trust": trust.trust_summary(data), "source_url": found[2]}
+                              "description": data.get("description"), "trust": summary, "source_url": found[2]}
         return out
 
-    @server.tool()
+    @server.tool(annotations=reads)
     def neighbors(iri: str, depth: int = 1, limit: int = LIMIT_DEFAULT) -> dict:
         """The triples around an IRI, in and out, across every bundle's graph, loading a bundle's graph when the walk first reaches it, with the graph that asserted each: {iri, triples: [{graph, subject, predicate, object: {value, kind}}], count, truncated}. depth is at most 3 hops and limit at most 2000 triples; truncated says when the limit cut the answer."""
         quads, truncated = around([iri], depth, limit)
         return {"iri": iri, "count": len(quads), "truncated": truncated,
                 "triples": [{"graph": graph_of(q), "subject": term(q.subject)["value"], "predicate": q.predicate.value, "object": term(q.object)} for q in quads]}
 
-    @server.tool()
+    @server.tool(annotations=reads)
     def subgraph(iris: list[str], depth: int = 1, limit: int = LIMIT_DEFAULT, format: str = "trig") -> dict:
         """The neighbourhood of one or more IRIs as RDF: {format, rdf, count, truncated}. trig and nquads keep each triple's graph, turtle flattens them. Bounded as neighbors is."""
         formats = {"trig": ox.RdfFormat.TRIG, "nquads": ox.RdfFormat.N_QUADS, "turtle": ox.RdfFormat.TURTLE}
@@ -4015,7 +4160,7 @@ def mcp_server(args) -> int:
             data = ox.serialize(ds, format=formats[format], prefixes=ws.store.prefixes)
         return {"format": format, "count": len(quads), "truncated": truncated, "rdf": data.decode("utf-8")}
 
-    @server.tool()
+    @server.tool(annotations=reads)
     def federated_sparql(query: str, limit: int = ROWS_MAX) -> dict:
         """SPARQL over the union of every bundle's graph, the schema prefixes preset, which loads every graph on the first call; GRAPH ?g binds the asserting bundle's base_iri. query may name a stored query (labels.rq, moved.rq, unowned.rq, links.rq, members.rq). SELECT gives {columns, rows, truncated} with at most limit rows (1000 at most); ASK {boolean}; CONSTRUCT or DESCRIBE {turtle, count, truncated} with at most 2000 triples. SERVICE is refused, as the toolkit refuses it."""
         text = query.strip()
@@ -4046,7 +4191,7 @@ def mcp_server(args) -> int:
         except Exception as exc:  # noqa: BLE001 - the engine's message is the answer
             return {"error": f"query failed: {exc}"}
 
-    @server.tool()
+    @server.tool(annotations=fetches)
     def read_document(iri: str = "") -> dict:
         """A document by IRI, as released: the workspace index with no IRI (read it first), a bundle's own index for its base_iri, else the concept's Markdown with its trust summary and the bundle that holds it: {iri, bundle, path, source_url, read_from, markdown, trust}. read_from says where the text came from: the workspace's copy of the release, its concepts.jsonld, or the source, live."""
         if not iri:

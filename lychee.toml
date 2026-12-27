@@ -25,6 +25,11 @@ exclude = [
   # conventionalcommits.org answers CI runners with 503 while serving 200
   # elsewhere; not a dead link.
   '^https://www\.conventionalcommits\.org/',
+  # The README's badge images. Both services often time out for a CI runner
+  # on every retry while answering elsewhere. Drop this if CI reaches them
+  # reliably again.
+  '^https://img\.shields\.io/',
+  '^https://api\.scorecard\.dev/',
 ]
 
 # github.com answers a burst of requests for file pages (`/blob/`) with 503,

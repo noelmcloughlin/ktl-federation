@@ -66,7 +66,7 @@
       "sources": [ { "path": ".lokf/knowledge/members/ai-linkmo.md", "line": 5, "end_line": 8, "label": "the member concept" } ] },
     { "id": "m_gist", "type": "backend", "label": "gist", "sublabel": "w3id.org/lmodel/gist/knowledge/", "pos": [300, 820], "size": [170, 64],
       "sources": [ { "path": ".lokf/knowledge/members/gist.md", "line": 5, "end_line": 8, "label": "the member concept" } ] },
-    { "id": "m_linkml_sidecar", "type": "backend", "label": "linkml-sidecar", "sublabel": "w3id.org/ktl/linkml-sidecar/knowledge/", "pos": [560, 820], "size": [170, 64],
+    { "id": "m_linkml_sidecar", "type": "backend", "label": "linkml-sidecar", "sublabel": "w3id.org/lmodel/schema-sidecar/knowledge/", "pos": [560, 820], "size": [170, 64],
       "sources": [ { "path": ".lokf/knowledge/members/linkml-sidecar.md", "line": 5, "end_line": 8, "label": "the member concept" } ] }
   ],
   "boundaries": [

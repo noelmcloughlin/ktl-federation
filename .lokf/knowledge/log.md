@@ -1,5 +1,14 @@
 # Change Log
 
+## 2027-01-01
+
+* **Changed**: AI-LinkMO knowledge bundle moved from v0.7.8 to v0.7.10; the release carries `knowledge-v0.7.10-ai-linkmo.zip`. Edited since a person confirmed it; the label says so until the curator looks again.
+* **Open question**: AI-LinkMO knowledge bundle: noelmcloughlin/ai-linkmo released v0.7.10 after v0.7.8; does this member move to it?
+* **Open question**: gist knowledge bundle: lmodel/gist released v0.8.2 after the confirmed v0.7.2; does this member move to it? A person wrote this concept, so this patch leaves its text and frontmatter as they are.
+* **Open question**: Knowledge Trust Ladder knowledge bundle: noelmcloughlin/knowledge-trust-ladder released v0.80.0 after the confirmed v0.65.0; does this member move to it? A person wrote this concept, so this patch leaves its text and frontmatter as they are.
+* **Changed**: schema-sidecar Knowledge Bundle moved from v0.7.0 to v0.9.0; the release carries `knowledge-v0.9.0-schema-sidecar.zip`. Edited since a person confirmed it; the label says so until the curator looks again.
+* **Open question**: schema-sidecar Knowledge Bundle: lmodel/schema-sidecar released v0.9.0 after the confirmed v0.7.0; does this member move to it?
+
 ## 2026-12-21
 
 * **Changed**: AI-LinkMO knowledge bundle moved from v0.6.0 to v0.7.8; the release carries `knowledge-v0.7.8-ai-linkmo.zip`. Edited since a person confirmed it; the label says so until the curator looks again.
